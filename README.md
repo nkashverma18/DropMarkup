@@ -59,3 +59,7 @@ gradle wrapper --gradle-version 8.9 --distribution-type bin
 ```
 
 This creates the standard `gradlew` launcher and wrapper JAR locally.
+
+
+## Latest build fix
+Fixed EditorActivity button callback argument ordering that caused Kotlin compilation errors in GitHub Actions. Use `.github/workflows/android-apk.yml` for the debug APK workflow.
