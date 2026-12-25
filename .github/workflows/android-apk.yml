@@ -30,38 +30,39 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Let this action install the SDK tools, but do license acceptance
-      # ourselves in the next step to avoid its interactive prompt failure.
+      # IMPORTANT: Explicitly override the action's default package list.
+      # The legacy SDK package "tools" no longer exists and causes sdkmanager to fail.
       - name: Set up Android SDK tools
         uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: false
           cmdline-tools-version: 12266719
+          packages: platform-tools
 
-      - name: Accept all Android SDK licenses
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses
+          set -o pipefail
+
+      - name: Install required Android SDK packages
         shell: bash
         run: |
           set -e
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
-
-      - name: Install Android SDK packages
-        shell: bash
-        run: |
-          set -e
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platform-tools" \
+          sdkmanager --install \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Verify Android SDK installation
+      - name: Verify Android SDK
         shell: bash
         run: |
           set -e
+          test -d "$ANDROID_HOME/platform-tools"
           test -d "$ANDROID_HOME/platforms/android-35"
           test -d "$ANDROID_HOME/build-tools/35.0.0"
-          echo "Android SDK installation verified."
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list_installed
+          echo "Android SDK packages installed successfully."
+          sdkmanager --list_installed
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
