@@ -13,6 +13,10 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,41 +64,68 @@ class MainActivity : ComponentActivity() {
   BackHandler(stack.size > 1) { pop() }
   if (page.startsWith("edit:")) { Editor(File(dir, page.drop(5)), ::pop); return }
   val projects = remember(version) { dir.listFiles().orEmpty().sortedByDescending { it.lastModified() } }
+  fun go(name: String) {
+    if (name == page) return
+    while (stack.size > 1) stack.removeAt(stack.lastIndex)
+    if (name != "home") stack.add(name)
+  }
   Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().drawWithContent { back.record { this@drawWithContent.drawContent() }; drawLayer(back) }
-      .background(Ink).statusBarsPadding().padding(horizontal = 20.dp)) {
-      Text(if (page == "home") "DropMarkup" else page.replaceFirstChar { it.uppercase() },
-        Modifier.padding(vertical = 20.dp), fontSize = 32.sp, fontWeight = FontWeight.Bold)
+      .lights(true).statusBarsPadding().padding(horizontal = 20.dp)) {
+      Text("DropMarkup", style = TextStyle(brush = Brush.linearGradient(listOf(Accent, Amber, Paper)), fontFamily = Script, fontSize = 54.sp, lineHeight = 70.sp))
+      Text(if (page == "home") "Draw a page. Ship a website." else page.replaceFirstChar { it.uppercase() }, Modifier.padding(bottom = 16.dp), fontSize = 17.sp)
       AnimatedContent(page, transitionSpec = {
         if (motion) slideInHorizontally { it / 3 } + fadeIn() togetherWith fadeOut() else EnterTransition.None togetherWith ExitTransition.None
       }, label = "page") { p ->
         if (p == "settings") Row(Modifier.fillMaxSize(), Arrangement.SpaceBetween) {
           Text("Animations"); Switch(motion, setMotion)
-        } else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 130.dp)) {
+        } else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 130.dp)) {
           if (p == "home") item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Paper).padding(24.dp), Arrangement.spacedBy(16.dp)) {
-              Text("Design a page. Get the website.", color = Ink, fontSize = 22.sp)
-              Jelly("New project") { stack.add("edit:${System.currentTimeMillis()}.json") }
+            Box(Modifier.pop(0).tilt().fillMaxWidth().height(230.dp).clip(Leaf).background(Brush.linearGradient(listOf(Accent, Amber))).padding(24.dp)) {
+              Text("D", Modifier.align(Alignment.TopEnd), Ink.copy(0.25f), fontFamily = Script, fontSize = 150.sp)
+              Column(Modifier.align(Alignment.BottomStart), Arrangement.spacedBy(14.dp)) {
+                Text("Blank canvas", color = Ink, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Jelly("New project") { stack.add("edit:${System.currentTimeMillis()}.json") }
+              }
             }
           }
           if (projects.isEmpty()) item { Text("No projects yet") }
           itemsIndexed(projects, key = { _, f -> f.name }) { i, f ->
-            Row(Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel)
-              .clickable { stack.add("edit:${f.name}") }.padding(18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-              Text("Project ${projects.size - i}")
+            val light = i % 2 == 0
+            Row(Modifier.animateItem().pop(i + 1).tilt().fillMaxWidth().height(100.dp).clip(Leaf).background(if (light) Paper else Panel)
+              .clickable { stack.add("edit:${f.name}") }.padding(22.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+              Text("Project ${projects.size - i}", color = if (light) Ink else Paper, fontSize = 22.sp)
               if (p == "projects") Jelly("Hold to delete", holdMs = 1200) { f.delete(); version++ }
-              else Icon(Icons.Rounded.ChevronRight, "Open")
+              else Icon(Icons.Rounded.ChevronRight, "Open", tint = Accent)
             }
           }
         }
       }
     }
-    Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).fillMaxWidth().height(68.dp).glass(back)) {
-      listOf("home" to Icons.Rounded.Home, "projects" to Icons.Rounded.Folder, "settings" to Icons.Rounded.Settings).forEach { (name, icon) ->
-        Box(Modifier.weight(1f).fillMaxHeight().padding(6.dp).clip(CircleShape).background(if (page == name) Accent else Color.Transparent)
-          .clickable { if (page != name) { if (name == "home") { while (stack.size > 1) stack.removeAt(stack.lastIndex) } else stack.add(name) } },
-          Alignment.Center) { Icon(icon, name, tint = Color.White) }
-      }
+    Tabs(page, back, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp), ::go)
+  }
+}
+
+/** Tap a tab, or hold and slide: the pill follows the finger. */
+@Composable fun Tabs(page: String, back: androidx.compose.ui.graphics.layer.GraphicsLayer, modifier: Modifier, go: (String) -> Unit) {
+  val tabs = listOf("home" to Icons.Rounded.Home, "projects" to Icons.Rounded.Folder, "settings" to Icons.Rounded.Settings)
+  val index = tabs.indexOfFirst { it.first == page }.coerceAtLeast(0)
+  var finger by remember { mutableStateOf<Float?>(null) }
+  val nav by rememberUpdatedState(go)
+  fun name(x: Float, width: Int) = tabs[(x * 3 / width).toInt().coerceIn(0, 2)].first
+  BoxWithConstraints(modifier.fillMaxWidth().height(68.dp).glass(back)) {
+    val w = maxWidth / 3
+    val density = LocalDensity.current
+    val target = finger?.let { with(density) { it.toDp() } - w / 2 }?.coerceIn(0.dp, w * 2) ?: (w * index)
+    val x by animateDpAsState(target, if (finger == null) spring(0.5f, 300f) else spring(0.8f, 900f), label = "pill")
+    Box(Modifier.offset(x = x).width(w).fillMaxHeight().padding(if (finger == null) 6.dp else 2.dp).clip(CircleShape).background(Accent))
+    Row(Modifier.fillMaxSize()
+      .pointerInput(Unit) { detectTapGestures { nav(name(it.x, size.width)) } }
+      .pointerInput(Unit) {
+        detectHorizontalDragGestures(onDragStart = { finger = it.x }, onDragCancel = { finger = null },
+          onDragEnd = { finger?.let { nav(name(it, size.width)) }; finger = null }) { c, _ -> finger = c.position.x }
+      }) {
+      tabs.forEach { (n, icon) -> Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) { Icon(icon, n, tint = Color.White) } }
     }
   }
 }
@@ -148,6 +179,10 @@ class Bridge(private val onSave: (String) -> Unit, private val onSelect: (String
   val font = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
     uri?.let(::dataUrl)?.let { js("ed.font('font${System.currentTimeMillis()}', ${JSONObject.quote(it)})") }
   }
+  val slides = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val urls = uris.take(8).mapNotNull(::dataUrl)
+    if (urls.size > 1) js("ed.carousel(${org.json.JSONArray(urls)})")
+  }
   fun setPreview(on: Boolean) { preview = on; js("ed.preview($on)") }
   BackHandler(preview) { setPreview(false) }
 
@@ -176,15 +211,19 @@ class Bridge(private val onSave: (String) -> Unit, private val onSelect: (String
             Tool(Icons.Rounded.FontDownload, "Font") { font.launch("*/*") }
           }
           if (selected == "button") Tool(Icons.Rounded.Bolt, "On tap") { js("ed.action()") }
+          Tool(Icons.Rounded.Animation, "Animate") { js("ed.animate()") }
+          if (selected == "text") Tool(Icons.Rounded.Gradient, "Gradient") { js("ed.textGradient()") }
           Tool(Icons.Rounded.FlipToFront, "Front") { js("ed.front()") }
           Tool(Icons.Rounded.Delete, "Delete") { js("ed.remove()") }
         }
       }
-      Row(Modifier.fillMaxWidth().background(Panel), Arrangement.SpaceEvenly) {
+      Row(Modifier.fillMaxWidth().background(Panel).horizontalScroll(rememberScrollState())) {
         Tool(Icons.Rounded.TextFields, "Text") { js("ed.text()") }
         Tool(Icons.Rounded.Image, "Image") { image.launch("image/*") }
         Tool(Icons.Rounded.Category, "Shape") { js("ed.shape()") }
         Tool(Icons.Rounded.SmartButton, "Button") { js("ed.button()") }
+        Tool(Icons.Rounded.ViewCarousel, "Carousel") { slides.launch("image/*") }
+        Tool(Icons.Rounded.Palette, "Backdrop") { js("ed.backdrop()") }
         Tool(Icons.Rounded.Description, "Pages") { js("ed.pages()") }
       }
     }

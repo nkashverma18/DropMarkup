@@ -123,3 +123,45 @@ half4 main(float2 p) {
 }
 
 
+
+val Amber = Color(0xFFFFB627)
+val Script = FontFamily(Font(R.font.great_vibes))
+val Leaf = RoundedCornerShape(36.dp, 10.dp, 36.dp, 10.dp)
+
+/** Two soft lights drifting behind everything. State is read only while drawing. */
+@Composable fun Modifier.lights(dark: Boolean): Modifier {
+  val t = if (LocalMotion.current) rememberInfiniteTransition(label = "l").animateFloat(0f, 1f,
+    infiniteRepeatable(tween(5000), RepeatMode.Reverse), label = "t") else remember { mutableStateOf(0.5f) }
+  return drawBehind {
+    drawRect(if (dark) Ink else Color.White)
+    fun orb(color: Color, c: Offset) = drawCircle(Brush.radialGradient(listOf(color, color.copy(0f)), c, size.width), size.width, c)
+    orb(Accent.copy(0.6f), Offset(size.width * t.value, size.height * 0.12f))
+    orb((if (dark) Amber else Amber).copy(0.4f), Offset(size.width * (1f - t.value), size.height * 0.92f))
+  }
+}
+
+/** Springs into place, one item after another. */
+@Composable fun Modifier.pop(i: Int): Modifier {
+  val motion = LocalMotion.current
+  val p = remember { Animatable(if (motion) 0f else 1f) }
+  LaunchedEffect(Unit) { kotlinx.coroutines.delay(minOf(i, 6) * 60L); p.animateTo(1f, spring(0.55f, 220f)) }
+  return graphicsLayer { alpha = p.value.coerceIn(0f, 1f); translationY = (1f - p.value) * 120f; scaleX = 0.85f + 0.15f * p.value }
+}
+
+/** Card leans toward the finger. Does not consume, so click and scroll still work. */
+@Composable fun Modifier.tilt(): Modifier {
+  var at by remember { mutableStateOf(Offset.Zero) }
+  val motion = LocalMotion.current
+  val lean by animateOffsetAsState(at, spring(0.3f, 300f), label = "tilt")
+  return graphicsLayer {
+    rotationY = lean.x * 9f; rotationX = -lean.y * 9f
+    val s = 1f - 0.04f * minOf(1f, lean.getDistance() * 2f); scaleX = s; scaleY = s
+  }.pointerInput(motion) {
+    if (motion) awaitEachGesture {
+      val d = awaitFirstDown(requireUnconsumed = false).position
+      at = Offset(d.x / size.width - 0.5f, d.y / size.height - 0.5f)
+      waitForUpOrCancellation()
+      at = Offset.Zero
+    }
+  }
+}
